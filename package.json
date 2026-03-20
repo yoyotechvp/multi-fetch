@@ -1,0 +1,41 @@
+{
+  "name": "multi-fetch",
+  "version": "1.0.0",
+  "description": "A high-quality CLI tool for concurrent file downloading with retry and progress display",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "multi-fetch": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "start": "node dist/index.js",
+    "lint": "eslint src/**/*.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test dist/**/*.test.js",
+    "test:unit": "node --test dist/**/*.unit.test.js",
+    "test:integration": "node --test dist/**/*.integration.test.js"
+  },
+  "keywords": [
+    "cli",
+    "download",
+    "fetch",
+    "concurrent",
+    "retry"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "cli-progress": "^3.12.0",
+    "commander": "^12.0.0"
+  },
+  "devDependencies": {
+    "@types/cli-progress": "^3.11.5",
+    "@types/node": "^20.11.0",
+    "typescript": "^5.3.3"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
