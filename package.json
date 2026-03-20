@@ -1,0 +1,38 @@
+{
+  "name": "multi-fetch",
+  "version": "1.0.0",
+  "description": "A high-performance CLI tool for concurrent file downloading with retry mechanism",
+  "main": "src/index.js",
+  "type": "module",
+  "bin": {
+    "multi-fetch": "./src/index.js"
+  },
+  "scripts": {
+    "test": "mocha test/**/*.test.js --experimental-vm-modules"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yoyotechvp/multi-fetch.git"
+  },
+  "keywords": [
+    "download",
+    "concurrent",
+    "cli",
+    "fetch",
+    "retry"
+  ],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/yoyotechvp/multi-fetch/issues"
+  },
+  "homepage": "https://github.com/yoyotechvp/multi-fetch#readme",
+  "dependencies": {
+    "cli-progress": "^3.12.0",
+    "commander": "^14.0.3"
+  },
+  "devDependencies": {
+    "chai": "^6.2.2",
+    "mocha": "^11.7.5"
+  }
+}

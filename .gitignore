@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Download directories
+downloads/
+test-downloads/
+files/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
