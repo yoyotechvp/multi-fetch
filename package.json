@@ -1,0 +1,36 @@
+{
+  "name": "multi-fetch",
+  "version": "1.0.0",
+  "description": "A high-quality CLI tool for concurrent downloads with retry support",
+  "type": "module",
+  "main": "dist/cli.js",
+  "bin": {
+    "multi-fetch": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/cli.js",
+    "test": "npm run build && node --test test/*.test.ts --import tsx"
+  },
+  "keywords": [
+    "cli",
+    "download",
+    "concurrent",
+    "fetch"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "commander": "^12.0.0",
+    "cli-progress": "^3.12.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/cli-progress": "^3.11.5",
+    "typescript": "^5.3.0",
+    "tsx": "^4.7.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
