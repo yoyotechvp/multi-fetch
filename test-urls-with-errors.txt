@@ -1,0 +1,6 @@
+# Test URLs including some that will fail
+https://httpbin.org/bytes/1024
+https://httpbin.org/status/500
+https://httpbin.org/bytes/2048
+https://httpbin.org/status/404
+https://httpbin.org/bytes/4096

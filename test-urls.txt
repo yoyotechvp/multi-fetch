@@ -1,0 +1,7 @@
+# Test URLs for multi-fetch
+# Lines starting with # are comments
+
+# Example URLs (these are just for testing the CLI)
+https://httpbin.org/bytes/1024
+https://httpbin.org/bytes/2048
+https://httpbin.org/bytes/4096
