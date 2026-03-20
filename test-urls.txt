@@ -1,0 +1,8 @@
+# Test URLs for multi-fetch
+https://example.com
+https://httpbin.org/image/png
+https://httpbin.org/image/jpeg
+https://httpbin.org/image/svg
+https://httpbin.org/image/webp
+https://httpbin.org/status/500
+https://invalid-url-test
