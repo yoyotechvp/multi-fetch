@@ -1,5 +1,10 @@
-import fs from 'fs/promises';
+import fs from 'fs';
+import fsPromises from 'fs/promises';
 import path from 'path';
+import http from 'http';
+import https from 'https';
+import { Transform } from 'stream';
+import { pipeline } from 'stream/promises';
 import { withRetry } from './retry.js';
 import { getFilenameFromUrl, getUniqueFilename, isValidUrl, ensureDirectoryExists } from './utils.js';
 
@@ -14,13 +19,63 @@ import { getFilenameFromUrl, getUniqueFilename, isValidUrl, ensureDirectoryExist
  */
 
 /**
+ * Create a rate-limited transform stream
+ * @param {number} limitRate - Maximum download rate in KB/s
+ * @returns {Transform} Rate-limited transform stream
+ */
+function createRateLimitStream(limitRate) {
+  if (limitRate <= 0) {
+    return null;
+  }
+
+  let tokens = 0;
+  const capacity = limitRate * 1024; // Convert KB/s to bytes/s
+  const refillRate = capacity / 1000; // Refill per millisecond
+  let lastRefill = Date.now();
+
+  return new Transform({
+    transform(chunk, encoding, callback) {
+      const processChunk = async () => {
+        try {
+          // Refill tokens
+          const now = Date.now();
+          const elapsed = now - lastRefill;
+          tokens = Math.min(capacity, tokens + elapsed * refillRate);
+          lastRefill = now;
+
+          // Wait if not enough tokens
+          const chunkSize = chunk.length;
+          if (tokens < chunkSize) {
+            const waitTime = Math.ceil((chunkSize - tokens) / refillRate);
+            await new Promise(resolve => setTimeout(resolve, waitTime));
+            // Refill after waiting
+            const newNow = Date.now();
+            const newElapsed = newNow - lastRefill;
+            tokens = Math.min(capacity, tokens + newElapsed * refillRate);
+            lastRefill = newNow;
+          }
+          tokens -= chunkSize;
+
+          callback(null, chunk);
+        } catch (error) {
+          callback(error);
+        }
+      };
+
+      processChunk();
+    }
+  });
+}
+
+/**
  * Download a single file from a URL with retry logic
  * @param {string} url - The URL to download
  * @param {string} outputDir - Directory to save the downloaded file
  * @param {number} retries - Maximum number of retry attempts
+ * @param {number} limitRate - Maximum download rate in KB/s
  * @returns {Promise<DownloadResult>} Download result
  */
-export async function downloadFile(url, outputDir, retries = 3) {
+export async function downloadFile(url, outputDir, retries = 3, limitRate = 0) {
   const result = {
     url,
     filename: '',
@@ -35,31 +90,129 @@ export async function downloadFile(url, outputDir, retries = 3) {
       throw new Error('Invalid URL format');
     }
 
-    // Get filename from URL and ensure it's unique
+    // Get filename from URL
     const filename = getFilenameFromUrl(url);
-    const uniqueFilename = await getUniqueFilename(outputDir, filename);
-    const outputPath = path.join(outputDir, uniqueFilename);
+    const outputPath = path.join(outputDir, filename);
 
-    result.filename = uniqueFilename;
+    // Check if file already exists and get its size
+    let fileSize = 0;
+    let fileExists = false;
+    try {
+      const stats = await fsPromises.stat(outputPath);
+      fileExists = true;
+      fileSize = stats.size;
+      console.log(`[DEBUG] File exists: ${outputPath}, size: ${fileSize} bytes`);
+    } catch (err) {
+      // File doesn't exist, continue with new download
+      console.log(`[DEBUG] File doesn't exist: ${outputPath}`);
+    }
+
+    // If file doesn't exist, get a unique filename to avoid conflicts
+    let finalFilename = filename;
+    let finalOutputPath = outputPath;
+    if (!fileExists) {
+      finalFilename = await getUniqueFilename(outputDir, filename);
+      finalOutputPath = path.join(outputDir, finalFilename);
+    }
+    result.filename = finalFilename;
+
+    // Parse URL
+    const parsedUrl = new URL(url);
+    const protocol = parsedUrl.protocol === 'https:' ? https : http;
 
     // Download with retry logic
     await withRetry(async () => {
-      const response = await fetch(url, {
-        signal: AbortSignal.timeout(30000) // 30 second timeout
-      });
-
-      if (!response.ok) {
-        const error = new Error(`HTTP error! Status: ${response.status}`);
-        error.status = response.status;
-        throw error;
+      // Prepare headers for range request if file exists
+      const headers = {};
+      if (fileExists && fileSize > 0) {
+        headers.Range = `bytes=${fileSize}-`;
+        console.log(`[DEBUG] Sending Range header: bytes=${fileSize}-`);
+      } else {
+        console.log(`[DEBUG] No Range header (fileExists: ${fileExists}, fileSize: ${fileSize})`);
       }
 
-      // Convert response to buffer and write to file
-      const arrayBuffer = await response.arrayBuffer();
-      const buffer = Buffer.from(arrayBuffer);
-      await fs.writeFile(outputPath, buffer);
-      
-      result.size = buffer.length;
+      // Create HTTP request
+      const options = {
+        hostname: parsedUrl.hostname,
+        port: parsedUrl.port,
+        path: parsedUrl.pathname + parsedUrl.search,
+        method: 'GET',
+        headers
+      };
+
+      // Promise-based HTTP request
+      await new Promise((resolve, reject) => {
+        const req = protocol.request(options, async (res) => {
+          console.log(`[DEBUG] Received response status: ${res.statusCode}`);
+          console.log(`[DEBUG] Response headers:`, res.headers);
+          
+          // Handle response status
+          if (res.statusCode === 416) {
+            // Range not satisfiable, file is complete
+            console.log(`[DEBUG] Range not satisfiable, file is complete`);
+            result.size = fileSize;
+            resolve();
+            return;
+          } else if (res.statusCode !== 200 && res.statusCode !== 206) {
+            reject(new Error(`HTTP error! Status: ${res.statusCode}`));
+            return;
+          }
+
+          // If server doesn't support range requests, start over
+          if (res.statusCode !== 206 && fileExists) {
+            fileExists = false;
+            fileSize = 0;
+            // Create new request without range header
+            const newOptions = {
+              hostname: parsedUrl.hostname,
+              port: parsedUrl.port,
+              path: parsedUrl.pathname + parsedUrl.search,
+              method: 'GET'
+            };
+            protocol.request(newOptions, (newRes) => {
+              if (newRes.statusCode !== 200) {
+                reject(new Error(`HTTP error! Status: ${newRes.statusCode}`));
+                return;
+              }
+              processResponse(newRes);
+            }).on('error', reject).end();
+          } else {
+            processResponse(res);
+          }
+
+          async function processResponse(res) {
+            try {
+              // Create file stream with append mode if resuming
+              const writeStream = fs.createWriteStream(finalOutputPath, {
+                flags: fileExists ? 'a' : 'w'
+              });
+
+              // Create rate limit stream if needed
+              const rateLimitStream = limitRate > 0 ? createRateLimitStream(limitRate) : null;
+
+              // Use pipeline for proper backpressure handling
+              if (rateLimitStream) {
+                await pipeline(res, rateLimitStream, writeStream);
+              } else {
+                await pipeline(res, writeStream);
+              }
+
+              // Calculate final file size
+                const finalStats = await fsPromises.stat(finalOutputPath);
+                result.size = finalStats.size;
+              resolve();
+            } catch (error) {
+              reject(error);
+            }
+          }
+        });
+
+        req.on('error', reject);
+        req.setTimeout(30000, () => {
+          req.destroy(new Error('Request timeout'));
+        });
+        req.end();
+      });
     }, { maxRetries: retries });
 
     result.success = true;
@@ -148,11 +301,12 @@ class TaskQueue {
  * @param {Object} options - Download options
  * @param {number} options.concurrency - Maximum number of concurrent downloads
  * @param {number} options.retries - Maximum number of retry attempts per download
+ * @param {number} options.limitRate - Maximum download rate in KB/s
  * @param {Function} options.onProgress - Callback for progress updates
  * @returns {Promise<DownloadResult[]>} Array of download results
  */
 export async function downloadMultipleFiles(urls, outputDir, options = {}) {
-  const { concurrency = 5, retries = 3, onProgress = null } = options;
+  const { concurrency = 5, retries = 3, limitRate = 0, onProgress = null } = options;
 
   // Ensure output directory exists
   await ensureDirectoryExists(outputDir);
@@ -163,7 +317,7 @@ export async function downloadMultipleFiles(urls, outputDir, options = {}) {
 
   // Add download tasks to queue
   urls.forEach((url) => {
-    taskQueue.addTask(() => downloadFile(url, outputDir, retries));
+    taskQueue.addTask(() => downloadFile(url, outputDir, retries, limitRate));
   });
 
   // Execute all tasks

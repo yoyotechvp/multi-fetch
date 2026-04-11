@@ -16,6 +16,7 @@ program
   .option('-c, --concurrency <number>', 'Maximum number of concurrent downloads', '5')
   .option('-r, --retries <number>', 'Maximum number of retry attempts per download', '3')
   .option('-o, --output <directory>', 'Output directory for downloaded files', './downloads')
+  .option('-l, --limit-rate <number>', 'Maximum download rate in KB/s', '0')
   .parse(process.argv);
 
 // Get CLI options and arguments
@@ -26,6 +27,7 @@ const urlFile = program.args[0];
 const concurrency = parseInt(options.concurrency, 10);
 const retries = parseInt(options.retries, 10);
 const outputDir = options.output;
+const limitRate = parseInt(options.limitRate, 10);
 
 // Validate options
 if (isNaN(concurrency) || concurrency < 1) {
@@ -35,6 +37,11 @@ if (isNaN(concurrency) || concurrency < 1) {
 
 if (isNaN(retries) || retries < 0) {
   console.error('Error: Retries must be a non-negative number');
+  process.exit(1);
+}
+
+if (isNaN(limitRate) || limitRate < 0) {
+  console.error('Error: Limit rate must be a non-negative number');
   process.exit(1);
 }
 
@@ -74,6 +81,7 @@ async function main() {
     const downloadPromise = downloadMultipleFiles(urls, outputDir, {
       concurrency,
       retries,
+      limitRate,
       onProgress: (result) => {
         completed++;
         active = Math.max(0, active - 1);
