@@ -94,3 +94,96 @@ export function isValidUrl(url) {
 export function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
+
+/**
+ * Get the size of an existing file
+ * @param {string} filePath - Path to the file
+ * @returns {Promise<number>} File size in bytes, or 0 if file doesn't exist
+ */
+export async function getFileSize(filePath) {
+  try {
+    const stats = await fs.stat(filePath);
+    return stats.size;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Check if a file exists
+ * @param {string} filePath - Path to the file
+ * @returns {Promise<boolean>} True if file exists
+ */
+export async function fileExists(filePath) {
+  try {
+    await fs.access(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Rate limiter using Token Bucket algorithm
+ */
+export class RateLimiter {
+  /**
+   * Create a new rate limiter
+   * @param {number} bytesPerSecond - Maximum bytes per second (0 = unlimited)
+   */
+  constructor(bytesPerSecond = 0) {
+    this.bytesPerSecond = bytesPerSecond;
+    this.tokens = bytesPerSecond;
+    this.lastRefillTime = Date.now();
+    this.maxTokens = bytesPerSecond;
+  }
+
+  /**
+   * Refill tokens based on elapsed time
+   */
+  refill() {
+    if (this.bytesPerSecond === 0) return;
+
+    const now = Date.now();
+    const elapsed = (now - this.lastRefillTime) / 1000;
+    const tokensToAdd = elapsed * this.bytesPerSecond;
+    
+    this.tokens = Math.min(this.maxTokens, this.tokens + tokensToAdd);
+    this.lastRefillTime = now;
+  }
+
+  /**
+   * Consume tokens for a given number of bytes
+   * Returns the time to wait in milliseconds if not enough tokens
+   * @param {number} bytes - Number of bytes to consume
+   * @returns {number} Milliseconds to wait (0 if no wait needed)
+   */
+  consume(bytes) {
+    if (this.bytesPerSecond === 0) return 0;
+
+    this.refill();
+
+    if (this.tokens >= bytes) {
+      this.tokens -= bytes;
+      return 0;
+    }
+
+    const tokensNeeded = bytes - this.tokens;
+    const waitTime = (tokensNeeded / this.bytesPerSecond) * 1000;
+    
+    return Math.ceil(waitTime);
+  }
+
+  /**
+   * Wait for enough tokens to be available
+   * @param {number} bytes - Number of bytes to consume
+   * @returns {Promise<void>}
+   */
+  async waitForTokens(bytes) {
+    const waitTime = this.consume(bytes);
+    if (waitTime > 0) {
+      await sleep(waitTime);
+      this.tokens = Math.max(0, this.tokens - bytes);
+    }
+  }
+}
